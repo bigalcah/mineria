@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitHub Function Names Live Miner</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1e1e2e; color: #cdd6f4; margin: 0; padding: 20px; text-align: center; }
+        h1 { margin-bottom: 5px; color: #89b4fa; font-weight: 600; }
+        p { margin-top: 0; color: #a6adc8; margin-bottom: 25px; }
+        .controls { margin-bottom: 20px; display: inline-flex; align-items: center; background: #313244; padding: 10px 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        label { margin-right: 15px; font-weight: 500; font-size: 16px; }
+        input[type="number"] { width: 60px; padding: 8px; border-radius: 6px; border: 1px solid #45475a; background: #1e1e2e; color: #cdd6f4; font-size: 16px; font-weight: bold; text-align: center; }
+        input[type="number"]:focus { outline: none; border-color: #89b4fa; }
+        .chart-container { width: 90%; max-width: 1000px; margin: 0 auto; background: #181825; padding: 25px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.3); height: 500px; }
+        canvas { max-height: 100% !important; }
+        .status { position: fixed; bottom: 20px; right: 20px; font-size: 14px; padding: 8px 15px; border-radius: 20px; font-weight: bold; transition: all 0.3s; }
+        .status.connected { background: #a6e3a1; color: #11111b; }
+        .status.disconnected { background: #f38ba8; color: #11111b; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <h1>🚀 Live Function Names Miner</h1>
+    <p>Ranking in real-time from GitHub's top Python and Java repositories</p>
+    
+    <div class="controls">
+        <label for="topN">Ranking Size (Top-N):</label>
+        <input type="number" id="topN" value="15" min="1" max="100">
+    </div>
+
+    <div class="chart-container">
+        <canvas id="rankingChart"></canvas>
+    </div>
+
+    <div id="connectionStatus" class="status disconnected">Connecting...</div>
+
+    <script>
+        let topN = 15;
+        document.getElementById('topN').addEventListener('input', function(e) {
+            let val = parseInt(e.target.value);
+            if (!isNaN(val) && val > 0) {
+                topN = val > 100 ? 100 : val;
+            }
+        });
+
+        // Setup Chart
+        const ctx = document.getElementById('rankingChart').getContext('2d');
+        const rankingChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: [],
+                datasets: [
+                    {
+                        label: 'Python',
+                        data: [],
+                        backgroundColor: '#f9e2af',
+                        borderColor: '#f9e2af',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    },
+                    {
+                        label: 'Java',
+                        data: [],
+                        backgroundColor: '#f38ba8',
+                        borderColor: '#f38ba8',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 400, easing: 'easeOutQuart' }, // Smooth updates
+                scales: {
+                    y: { 
+                        stacked: true,
+                        beginAtZero: true, 
+                        grid: { color: 'rgba(49, 50, 68, 0.5)' }, 
+                        ticks: { color: '#bac2de', font: { size: 13 } },
+                        border: { display: false }
+                    },
+                    x: { 
+                        stacked: true,
+                        grid: { display: false }, 
+                        ticks: { color: '#bac2de', font: { size: 14, weight: 'bold' } },
+                        border: { display: false }
+                    }
+                },
+                plugins: {
+                    legend: { display: true, labels: { color: '#cdd6f4' } },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        backgroundColor: '#313244',
+                        titleColor: '#cdd6f4',
+                        bodyColor: '#cdd6f4',
+                        titleFont: { size: 15 },
+                        padding: 12,
+                        cornerRadius: 8,
+                        displayColors: false
+                    }
+                }
+            }
+        });
+
+        // Setup WebSocket
+        const statusEl = document.getElementById('connectionStatus');
+        
+        function connectWebSocket() {
+            const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            const ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws`);
+
+            ws.onopen = function() { 
+                console.log("WebSocket connected."); 
+                statusEl.textContent = "Connected (Live)";
+                statusEl.className = "status connected";
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                
+                // data is an object like {"get": {"python": 10, "java": 5, "total": 15}, ...}
+                const words = Object.keys(data).slice(0, topN);
+                const pythonFreq = words.map(w => data[w].python || 0);
+                const javaFreq = words.map(w => data[w].java || 0);
+
+                // Update Chart softly
+                rankingChart.data.labels = words;
+                rankingChart.data.datasets[0].data = pythonFreq;
+                rankingChart.data.datasets[1].data = javaFreq;
+                rankingChart.update('none'); 
+            };
+
+            ws.onerror = function(err) { 
+                console.error("WebSocket error:", err); 
+            };
+
+            ws.onclose = function() {
+                console.log("WebSocket disconnected.");
+                statusEl.textContent = "Disconnected - Retrying...";
+                statusEl.className = "status disconnected";
+                setTimeout(connectWebSocket, 2000); // Auto-reconnect
+            };
+        }
+
+        connectWebSocket();
+    </script>
+</body>
+</html>
